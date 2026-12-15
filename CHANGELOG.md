@@ -10,15 +10,15 @@ Runs the Coordinator under Claude Code. The Antigravity path is unchanged.
 
 - Claude Code plugin and marketplace manifests (`.claude-plugin/`). Install with `/plugin install swarm-coordinator --marketplace xbill9/swarm-coordinator-claude`.
 - `skills/coordinator/references/claude-code-host.md`: how each `swarm` primitive maps onto `Agent`, `SendMessage`, background Bash commands and the Monitor tool.
-- Claude Code model catalog (`coord_lib/claude_host.py`): the Agent tool's Claude models, Gemini models from `agy models` or `gemini models`, and Codex. `coord_cli.py models` adds `host` and `how_to_run`.
-- `coord_cli.py spawn-reviewer --workspace <path> [--timeout-seconds N]` under Claude Code: runs a Gemini or Codex reviewer headless to completion and prints the verdict it recorded, or hands a Claude-model review back to the Agent tool with `fallback: "agent_tool"` and a `prompt_file`.
-- `reviewer_clis` setting: pin models, set CLI flags, or turn a family off.
-- Standalone board: `node sidecars/board/main.mjs --serve [--repo-dir] [--port] [--host] [--token]`, `bin/swarm-board`, and the `board` skill. Loopback only by default; writes need the token in the URL.
+- Claude Code model catalog (`coord_lib/claude_host.py`): the Agent tool's Claude models. `coord_cli.py models` adds `host` and `how_to_run`.
+- `coord_cli.py spawn-reviewer` under Claude Code writes the reviewer's full brief to `prompt_file` and names `subagent_model` (`opus` by default) for a fresh-context Agent tool reviewer. A `--model` that is not an Agent tool model is refused.
+- `coord_cli.py board read --follow [--new-only] [--interval S]`: prints each new matching board message, tracked by `seq`, for Claude Code's Monitor tool.
+- Standalone board: `node sidecars/board/main.mjs --serve [--repo-dir] [--port] [--host] [--token]`, `bin/swarm-board`, and the `board` skill. It answers only on its loopback address (Host header checked), and every API call needs the token in its URL.
 - `bin/swarm-coord` wrapper for `coord_cli.py`.
 
 ### Changed
 
-- Model classification counts `fable` as Claude and `codex` as OpenAI.
+- Model classification counts `fable` as Claude.
 - Role briefs say how a Claude Code subagent hands each gate back: record the transition, then end the turn with the event as the first line.
 - The test suites pin the host to Antigravity unless a test sets `COORDINATOR_HOST`, so they pass when run from inside Claude Code.
 

@@ -1102,11 +1102,29 @@ export async function startStandaloneServer({
   getPluginVersion();
   const boundRepoRoot = repoDir ? resolve(repoDir) : process.env.COORDINATOR_TARGET_REPO || '';
   const inner = createBoardRequestHandler({ token, boundRepoRoot });
-  // A board started for one project shows that project to a request that names none.
+  // Filled in once the port is known: the Host names a request may use. Checking Host
+  // stops a web page from reaching the board through DNS rebinding.
+  const allowedHosts = new Set();
   const handler = (req, res) => {
-    if (boundRepoRoot) {
-      const url = new URL(req.url || '/', 'http://127.0.0.1');
-      if (url.pathname.startsWith('/api/') && !url.searchParams.has('workspaceUri') && !url.searchParams.has('workspaceUris')) {
+    const deny = (status, error) => {
+      res.writeHead(status, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error }));
+    };
+    if (!allowedHosts.has(String(req.headers.host || '').toLowerCase())) {
+      deny(421, 'This board answers only on the address it printed.');
+      return;
+    }
+    const url = new URL(req.url || '/', 'http://127.0.0.1');
+    if (url.pathname.startsWith('/api/')) {
+      // Every API call needs the page token, reads included: they return the backlog,
+      // pull requests, workers and settings.
+      const provided = req.headers['x-sidecar-token'] || url.searchParams.get('token');
+      if (provided !== token) {
+        deny(401, 'unauthorized');
+        return;
+      }
+      if (boundRepoRoot && !url.searchParams.has('workspaceUri') && !url.searchParams.has('workspaceUris')) {
+        // A board started for one project shows that project to a request that names none.
         url.searchParams.set('workspaceUri', boundRepoRoot);
         req.url = `${url.pathname}${url.search}`;
       }
@@ -1119,6 +1137,9 @@ export async function startStandaloneServer({
     server.listen(port, host, done);
   });
   const addr = server.address();
+  for (const name of new Set(['127.0.0.1', 'localhost', '[::1]', host.includes(':') ? `[${host}]` : host])) {
+    allowedHosts.add(`${name}:${addr.port}`.toLowerCase());
+  }
   const shownHost = host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host;
   const url =
     `http://${shownHost}:${addr.port}/?token=${token}` +

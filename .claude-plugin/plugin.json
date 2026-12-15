@@ -1,10 +1,19 @@
 {
   "name": "swarm-coordinator",
   "version": "0.6.2",
-  "description": "Run several Claude Code subagents on one Git repository through a 6-gate pipeline: locked-file plans, red tests first, isolated worktrees, cross-family review by Gemini or Codex, gated merges, and a live board with a Scorecard. Port of GoogleCloudLabs/swarm-coordinator.",
-  "author": { "name": "xbill9" },
+  "description": "Run several Claude Code subagents on one Git repository through a 6-gate pipeline: locked-file plans, red tests first, isolated worktrees, independent fresh-context review, gated merges, and a live board with a Scorecard. Claude-native port of GoogleCloudLabs/swarm-coordinator.",
+  "author": {
+    "name": "xbill9"
+  },
   "homepage": "https://github.com/xbill9/swarm-coordinator-claude",
   "repository": "https://github.com/xbill9/swarm-coordinator-claude",
   "license": "Apache-2.0",
-  "keywords": ["multi-agent", "subagents", "tdd", "code-review", "worktrees", "kanban"]
+  "keywords": [
+    "multi-agent",
+    "subagents",
+    "tdd",
+    "code-review",
+    "worktrees",
+    "kanban"
+  ]
 }

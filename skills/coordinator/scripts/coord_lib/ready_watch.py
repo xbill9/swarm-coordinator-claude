@@ -11,6 +11,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+#
+# Modified in the Claude Code port (swarm-coordinator-claude).
 
 """Ready check validation, promotion, GitHub REST watch, and local board ops."""
 
@@ -1693,35 +1695,70 @@ def cmd_board(args: argparse.Namespace) -> int:
             print(f"[seq={entry['seq']}] @{entry['agent']}: {entry['text']}")
         return 0
 
-    rows: list[dict[str, Any]] = []
-    if board_path.is_file():
-        for ln in board_path.read_text(encoding="utf-8").splitlines():
-            if not ln.strip():
-                continue
-            try:
-                item = json.loads(ln)
-            except json.JSONDecodeError:
-                continue
-            seq = int(item.get("seq") or 0)
-            if seq <= int(args.since):
-                continue
-            if args.issue is not None:
-                target_iss = int(args.issue)
-                txt = str(item.get("text") or "")
-                if item.get("issue") != target_iss and f"[#{target_iss}]" not in txt:
-                    continue
-            if args.mentions:
-                target_handle = args.mentions.lstrip("@")
-                item_mentions = item.get("mentions") or MENTION_RE.findall(
-                    str(item.get("text") or "")
+    def _print_rows(rows: list[dict[str, Any]], *, one_per_line: bool = False) -> None:
+        if one_per_line:
+            for r in rows:
+                print(json.dumps(r, separators=(",", ":")), flush=True)
+        elif args.json:
+            print(json.dumps(rows, indent=2))
+        else:
+            for r in rows:
+                print(
+                    f"[{r['seq']}] ({r.get('time', '')}) {r.get('agent', '')}: {r.get('text', '')}"
                 )
-                if target_handle not in item_mentions:
-                    continue
-            rows.append(item)
 
-    if args.json:
-        print(json.dumps(rows, indent=2))
-    else:
-        for r in rows:
-            print(f"[{r['seq']}] ({r.get('time', '')}) {r.get('agent', '')}: {r.get('text', '')}")
-    return 0
+    since = int(args.since)
+    if not getattr(args, "follow", False):
+        _print_rows(_read_board_rows(board_path, since, args.issue, args.mentions))
+        return 0
+
+    # Follow mode (Claude Code's Monitor tool reads one line per event). Rows are tracked by
+    # seq, which only grows, so a rewrite of board.jsonl by compaction never replays them.
+    if getattr(args, "new_only", False):
+        everything = _read_board_rows(board_path, 0, None, None)
+        since = max([since, *(int(r.get("seq") or 0) for r in everything)])
+    interval = max(0.2, float(getattr(args, "interval", 2.0) or 2.0))
+    try:
+        while True:
+            rows = _read_board_rows(board_path, since, args.issue, args.mentions)
+            if rows:
+                _print_rows(rows, one_per_line=args.json)
+                if not args.json:
+                    sys.stdout.flush()
+                since = max(since, *(int(r.get("seq") or 0) for r in rows))
+            time.sleep(interval)
+    except KeyboardInterrupt:
+        return 0
+
+
+def _read_board_rows(
+    board_path: Path, since: int, issue: int | None, mentions: str | None
+) -> list[dict[str, Any]]:
+    """Board rows with seq > since, filtered to an issue and a mentioned handle."""
+    rows: list[dict[str, Any]] = []
+    if not board_path.is_file():
+        return rows
+    for ln in board_path.read_text(encoding="utf-8").splitlines():
+        if not ln.strip():
+            continue
+        try:
+            item = json.loads(ln)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(item, dict):
+            continue
+        seq = int(item.get("seq") or 0)
+        if seq <= since:
+            continue
+        if issue is not None:
+            target_iss = int(issue)
+            txt = str(item.get("text") or "")
+            if item.get("issue") != target_iss and f"[#{target_iss}]" not in txt:
+                continue
+        if mentions:
+            target_handle = mentions.lstrip("@")
+            item_mentions = item.get("mentions") or MENTION_RE.findall(str(item.get("text") or ""))
+            if target_handle not in item_mentions:
+                continue
+        rows.append(item)
+    return rows

@@ -1103,6 +1103,19 @@ def build_parser() -> argparse.ArgumentParser:
     sp_bd.add_argument("--kind", default="post", help="Message kind (post or brief)")
     sp_bd.add_argument("--since", type=int, default=0, help="Return messages with seq > since")
     sp_bd.add_argument("--mentions", default=None, help="Filter messages mentioning @handle")
+    sp_bd.add_argument(
+        "--follow",
+        action="store_true",
+        help="With read: keep running and print each new match (one JSON line with --json)",
+    )
+    sp_bd.add_argument(
+        "--new-only",
+        action="store_true",
+        help="With --follow: start after the newest message already on the board",
+    )
+    sp_bd.add_argument(
+        "--interval", type=float, default=2.0, help="With --follow: seconds between checks"
+    )
     sp_bd.add_argument("--board-file", default=None, help="Override path to board.jsonl")
     sp_bd.add_argument(
         "--transitions-file", default=None, help="Override path to transitions.jsonl"
@@ -1557,8 +1570,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp_sr = sub.add_parser(
         "spawn-reviewer",
         help=(
-            "Spawn a fresh-context cross-family reviewer "
-            "(agentapi, or a headless Gemini/Codex CLI under Claude Code)"
+            "Spawn a fresh-context cross-family reviewer via agentapi, or write the brief "
+            "for a Claude Code Agent tool reviewer"
         ),
     )
     sp_sr.add_argument("--config-file", dest="sub_config_file", default=None)
@@ -1579,17 +1592,6 @@ def build_parser() -> argparse.ArgumentParser:
         "--coordinator-conv",
         default="",
         help="Coordinator conversation UUID for reactive wakeup on completion",
-    )
-    sp_sr.add_argument(
-        "--workspace",
-        default="",
-        help="Claude Code: worktree the headless reviewer runs in (default: repository root)",
-    )
-    sp_sr.add_argument(
-        "--timeout-seconds",
-        type=int,
-        default=3600,
-        help="Claude Code: stop a headless reviewer that runs longer than this",
     )
     sr_cf = sp_sr.add_mutually_exclusive_group()
     sr_cf.add_argument("--no-cross-family", action="store_true")

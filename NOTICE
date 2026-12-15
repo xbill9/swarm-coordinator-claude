@@ -12,10 +12,11 @@ Changes made in this port, so that the plugin runs under Claude Code:
   skills/coordinator/scripts/coord_lib/claude_host.py, tests/python/test_claude_code_host.py,
   tests/node/standalone_server.test.mjs.
 * Modified: skills/coordinator/scripts/coord_lib/models.py and coord_cli.py (Claude Code
-  model catalog, headless Gemini/Codex reviewers in spawn-reviewer), sidecars/board/main.mjs,
+  model catalog and Agent tool reviewer briefs in spawn-reviewer), sidecars/board/main.mjs,
   sidecars/board/lib/server.mjs, sidecars/board/ui/helpers.js and sidecars/board/index.html
   (standalone board server), skills/coordinator/SKILL.md and the role and model-routing
   references (Claude Code instructions), tests/python/_support.py (pins the test host),
+  skills/coordinator/scripts/coord_lib/ready_watch.py (board read --follow),
   README.md, CHANGELOG.md.
 
 This port is not affiliated with or endorsed by Google or Anthropic.

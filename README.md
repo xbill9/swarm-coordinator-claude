@@ -1,6 +1,6 @@
 # Swarm Coordinator for Claude Code
 
-This is a port of [GoogleCloudLabs/swarm-coordinator](https://github.com/GoogleCloudLabs/swarm-coordinator) to [Claude Code](https://code.claude.com). It is packaged as a Claude Code plugin, and the original Antigravity path still works unchanged. [Claude Code Port](#claude-code-port) lists what changed.
+This is a port of [GoogleCloudLabs/swarm-coordinator](https://github.com/GoogleCloudLabs/swarm-coordinator) to [Claude Code](https://code.claude.com). It runs entirely inside Claude Code: every worker and reviewer is a Claude Code subagent, and nothing else needs to be installed. It is packaged as a Claude Code plugin, and the original Antigravity path still works unchanged. [Claude Code Port](#claude-code-port) lists what changed.
 
 Swarm Coordinator is an experimental plugin that runs software development like a small factory. At its core is a skill that turns your main chat into the Coordinator. The Coordinator uses Claude Code subagents (or Antigravity's swarm feature) to pull tickets from a backlog and run each one through a series of automated gates, ending in a pull request ready for a person to review. A Kanban board lets you watch and manage the work as it moves through the factory, and a Scorecard helps you turn what you learn into changes that improve it. This is not an officially supported Google product.
 
@@ -88,8 +88,8 @@ The pipeline, the gates, the review caps, the Scorecard and every `coord_cli.py`
 | :--- | :--- |
 | `swarm` tool: named workers, channels, `swarm_wait` | `Agent` subagents named `dev-<N>`, `test-rev-<N>`, `adv-rev-<N>`. A worker records its transition and ends its turn with a report that starts with the event; the Coordinator resumes it with `SendMessage`. |
 | Developer checkout via `workspace: "branch"` | `coord_cli.py worktrees --create <N> <slug>` makes `feat/<N>-<slug>` in its own worktree. |
-| Model list and quota from the host's Language Server | `coord_cli.py models` lists the Agent tool's Claude models (`opus`, `sonnet`, `haiku`, `fable`), every Gemini model `agy models` (or `gemini models`) reports, and Codex when `codex` is on PATH. No quota is reported. |
-| Cross-family reviewer through `agentapi` | `coord_cli.py spawn-reviewer --workspace <worktree>` runs the reviewer headless through `agy --print` or `codex exec`, waits for it, and prints the verdict it recorded. Without another family it hands the brief back for a Claude subagent. |
+| Model list and quota from the host's Language Server | `coord_cli.py models` lists the Agent tool's Claude models (`opus`, `sonnet`, `haiku`, `fable`). No quota is reported. |
+| Cross-family reviewer through `agentapi` | A fresh-context Claude subagent. `coord_cli.py spawn-reviewer` writes its brief, with the completion steps, and names its model (`opus` by default). |
 | Board in the Antigravity side panel | `bin/swarm-board` (or the `/swarm-coordinator:board` skill) serves the same board on `127.0.0.1`, with a write token in the URL. |
 | Board buttons send into the Coordinator chat | They append a `directive` row to `.agents/coordinator/runtime/board.jsonl`; the Coordinator watches it with the Monitor tool. |
 
@@ -98,8 +98,9 @@ The pipeline, the gates, the review caps, the Scorecard and every `coord_cli.py`
 **Known limits under Claude Code**
 
 * The board shows each worker's model, role and state from `register-worker` records. Step counts and token use per worker are read from Antigravity transcripts upstream and stay empty here.
-* No quota readings exist, so the 15% cross-family quota floor is not checked. Watch your own usage.
-* Headless Gemini and Codex reviewers run with their CLI's permission prompts off (`--dangerously-skip-permissions`, `--dangerously-bypass-approvals-and-sandbox`), because they must run tests and record a verdict. Claude Code's auto mode refuses to start such a process. Allow it yourself, set your own flags with `reviewer_clis.<family>.args`, or turn the families off with `"reviewer_clis": {"gemini": false, "codex": false}` so reviews run as fresh-context Claude subagents.
+* No quota readings exist, so the 15% quota floor is not checked. Watch your own usage.
+* Claude Code has one model family, so reviews are never cross-family. Review independence comes from a fresh-context subagent that never saw the author's conversation; the board's Cross-Model toggle has no effect here.
+* The board answers only on the loopback address it printed, and every API call needs the token in its URL. To use it from another machine, forward the port over SSH.
 
 ## Token Usage and Operator Responsibility
 
@@ -193,7 +194,6 @@ Contributors can start with the [code map](docs/code-map.md) to find where each 
 ## What You Need
 
 * **Claude Code** (or Antigravity, the upstream host).
-* **Optional, for cross-family review:** the Gemini CLI (`agy` or `gemini`) or the Codex CLI (`codex`), signed in.
 * **Git.** Version 2.38 or newer is best. With an older Git, a pull request that took in the base branch after its review needs to be reviewed again.
 * **Python 3.10 or newer.**
 * **Node.js 20 or newer,** on your path as `node`. The board runs on it, and so does the `scorecard` command.

@@ -4,7 +4,7 @@ description: >-
   Use when orchestrating multi-agent backlog waves from GitHub Issues, local
   Markdown tickets, or external trackers. Runs quota-aware TDD, cross-model PR
   reviews, and gated merges in isolated git worktrees, with Claude Code subagents
-  as workers and Gemini or Codex CLIs as cross-family reviewers.
+  as every worker and fresh-context reviewer.
 ---
 
 # Swarm Coordinator
@@ -20,7 +20,7 @@ Long detail is in `<SKILL_DIR>/references/`, one file per topic. Each section be
 1. Run `python3 <SKILL_DIR>/scripts/coord_cli.py info --json`. If `.agents/coordinator/coordinator.json` does not exist yet in the target repository, run `python3 <SKILL_DIR>/scripts/coord_cli.py init` once (`--local-tickets` if using local Markdown tickets).
 2. Read `backlog_source`, `delivery_mode`, `gate_command`, `base_branch`, `default_reviewers`, `settle_seconds`, `dry_run`, `auto_merge` (defaults to `false`) and `host_capacity.recommended_wave_lanes`. Put machine-local overrides in gitignored `.agents/coordinator/coordinator.local.json`.
 3. Read every ticket through `python3 <SKILL_DIR>/scripts/coord_cli.py ticket <N> --json`, whatever the backlog source.
-4. **Claude Code** (no `swarm` tool): workers are `Agent` subagents resumed with `SendMessage`, waits are background Bash commands, cross-family reviewers run through `coord_cli.py spawn-reviewer`, and the board is `bin/swarm-board`. `claude-code-host.md` maps every primitive named below. Otherwise, if the native `swarm` tool is available, this skill explicitly instructs you to call the `swarm` tool (even without `/swarm`): load the host's `swarm` skill, use `t-<N>` channels or `[#<N>]` prefixes, park with `swarm_wait`, and pass an explicit `model` on every spawn. Workers must never call `swarm_wait` during a background command: wait for it to finish or end the turn so completion wakes the agent. Only without `swarm`, use the local board (`coord_cli.py board post`, `board read`) and one worktree per developer.
+4. **Claude Code** (no `swarm` tool): workers are `Agent` subagents resumed with `SendMessage`, waits are background Bash commands, reviewers are fresh-context subagents briefed by `coord_cli.py spawn-reviewer`, and the board is `bin/swarm-board`. `claude-code-host.md` maps every primitive named below. Otherwise, if the native `swarm` tool is available, this skill explicitly instructs you to call the `swarm` tool (even without `/swarm`): load the host's `swarm` skill, use `t-<N>` channels or `[#<N>]` prefixes, park with `swarm_wait`, and pass an explicit `model` on every spawn. Workers must never call `swarm_wait` during a background command: wait for it to finish or end the turn so completion wakes the agent. Only without `swarm`, use the local board (`coord_cli.py board post`, `board read`) and one worktree per developer.
 5. Record every gate handoff as a typed event with `coord_cli.py transition --issue <N> --event <EVENT> --agent <role>`.
 
 Read `<SKILL_DIR>/references/claude-code-host.md` before you start the first worker of a Claude Code session, and follow it wherever this file names a `swarm` primitive.

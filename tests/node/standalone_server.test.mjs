@@ -20,6 +20,7 @@ import './_isolate.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -53,7 +54,10 @@ test('the standalone board serves the page, scopes to its repo and guards writes
     assert.equal(page.status, 200);
     assert.match(await page.text(), /<html/i);
 
-    const state = await (await fetch(`${base}/api/state`)).json();
+    const auth = { headers: { 'X-Sidecar-Token': 'tkn' } };
+    assert.equal((await fetch(`${base}/api/state`)).status, 401, 'reads need the token too');
+    assert.equal((await fetch(`${base}/api/settings`)).status, 401);
+    const state = await (await fetch(`${base}/api/state`, auth)).json();
     assert.equal(state.projectUnknown, false);
     assert.equal(state.activeRepoRoot, repo);
 
@@ -68,6 +72,34 @@ test('the standalone board serves the page, scopes to its repo and guards writes
   } finally {
     await new Promise((done) => started.server.close(done));
     fs.rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+function getWithHost(port, hostHeader, path) {
+  return new Promise((done, fail) => {
+    const req = http.request(
+      { host: '127.0.0.1', port, path, headers: { Host: hostHeader, 'X-Sidecar-Token': 't' } },
+      (res) => {
+        res.resume();
+        res.on('end', () => done(res.statusCode));
+      }
+    );
+    req.on('error', fail);
+    req.end();
+  });
+}
+
+test('the standalone board refuses a Host it was not started on (DNS rebinding)', async () => {
+  const { startStandaloneServer } = await import(pathToFileURL(SERVER).href);
+  const started = await startStandaloneServer({ port: 0, token: 't' });
+  try {
+    const { port } = started;
+    assert.equal(await getWithHost(port, `evil.example:${port}`, '/api/state'), 421);
+    assert.equal(await getWithHost(port, `evil.example:${port}`, '/'), 421);
+    assert.equal(await getWithHost(port, `127.0.0.1:${port}`, '/api/state'), 200);
+    assert.equal(await getWithHost(port, `localhost:${port}`, '/'), 200);
+  } finally {
+    await new Promise((done) => started.server.close(done));
   }
 });
 

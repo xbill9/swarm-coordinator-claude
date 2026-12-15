@@ -27,4 +27,5 @@ if [[ " ${args[*]-} " != *" --repo-dir "* ]]; then
     args+=(--repo-dir "$repo")
   fi
 fi
-exec node "${PLUGIN_ROOT}/sidecars/board/main.mjs" --serve "${args[@]}"
+# ${args[@]+...}: an empty array under `set -u` is an error in bash before 4.4 (macOS).
+exec node "${PLUGIN_ROOT}/sidecars/board/main.mjs" --serve ${args[@]+"${args[@]}"}
