@@ -1,6 +1,8 @@
-# Swarm Coordinator
+# Swarm Coordinator for Claude Code
 
-Swarm Coordinator is an experimental Antigravity plugin that runs software development like a small factory. At its core is a skill that turns your main chat into the Coordinator. The Coordinator uses Antigravity's swarm feature to pull tickets from a backlog and run each one through a series of automated gates, ending in a pull request ready for a person to review. A Kanban board lets you watch and manage the work as it moves through the factory, and a Scorecard helps you turn what you learn into changes that improve it. This is not an officially supported Google product.
+This is a port of [GoogleCloudLabs/swarm-coordinator](https://github.com/GoogleCloudLabs/swarm-coordinator) to [Claude Code](https://code.claude.com). It is packaged as a Claude Code plugin, and the original Antigravity path still works unchanged. [Claude Code Port](#claude-code-port) lists what changed.
+
+Swarm Coordinator is an experimental plugin that runs software development like a small factory. At its core is a skill that turns your main chat into the Coordinator. The Coordinator uses Claude Code subagents (or Antigravity's swarm feature) to pull tickets from a backlog and run each one through a series of automated gates, ending in a pull request ready for a person to review. A Kanban board lets you watch and manage the work as it moves through the factory, and a Scorecard helps you turn what you learn into changes that improve it. This is not an officially supported Google product.
 
 Tickets come in from GitHub Issues, Markdown files kept in your repo or an external tracker. Each one passes through six gates: a plan with locked files, failing tests first, the build, an independent review, the merge, then cleanup. If you do not use pull requests, the result is a tested branch instead.
 
@@ -78,6 +80,27 @@ The other lists on the Scorecard, for slow stages, failed checks, human escapes 
 
 `coord_cli.py scorecard` prints a summary of the same Scorecard from the command line. Add `--json --full` to get every item.
 
+## Claude Code Port
+
+The pipeline, the gates, the review caps, the Scorecard and every `coord_cli.py` command are the upstream ones. What differs is how the host's pieces are reached:
+
+| Upstream (Antigravity) | This port (Claude Code) |
+| :--- | :--- |
+| `swarm` tool: named workers, channels, `swarm_wait` | `Agent` subagents named `dev-<N>`, `test-rev-<N>`, `adv-rev-<N>`. A worker records its transition and ends its turn with a report that starts with the event; the Coordinator resumes it with `SendMessage`. |
+| Developer checkout via `workspace: "branch"` | `coord_cli.py worktrees --create <N> <slug>` makes `feat/<N>-<slug>` in its own worktree. |
+| Model list and quota from the host's Language Server | `coord_cli.py models` lists the Agent tool's Claude models (`opus`, `sonnet`, `haiku`, `fable`), every Gemini model `agy models` (or `gemini models`) reports, and Codex when `codex` is on PATH. No quota is reported. |
+| Cross-family reviewer through `agentapi` | `coord_cli.py spawn-reviewer --workspace <worktree>` runs the reviewer headless through `agy --print` or `codex exec`, waits for it, and prints the verdict it recorded. Without another family it hands the brief back for a Claude subagent. |
+| Board in the Antigravity side panel | `bin/swarm-board` (or the `/swarm-coordinator:board` skill) serves the same board on `127.0.0.1`, with a write token in the URL. |
+| Board buttons send into the Coordinator chat | They append a `directive` row to `.agents/coordinator/runtime/board.jsonl`; the Coordinator watches it with the Monitor tool. |
+
+`skills/coordinator/references/claude-code-host.md` is the Coordinator's guide to all of this.
+
+**Known limits under Claude Code**
+
+* The board shows each worker's model, role and state from `register-worker` records. Step counts and token use per worker are read from Antigravity transcripts upstream and stay empty here.
+* No quota readings exist, so the 15% cross-family quota floor is not checked. Watch your own usage.
+* Headless Gemini and Codex reviewers run with their CLI's permission prompts off (`--dangerously-skip-permissions`, `--dangerously-bypass-approvals-and-sandbox`), because they must run tests and record a verdict. Claude Code's auto mode refuses to start such a process. Allow it yourself, set your own flags with `reviewer_clis.<family>.args`, or turn the families off with `"reviewer_clis": {"gemini": false, "codex": false}` so reviews run as fresh-context Claude subagents.
+
 ## Token Usage and Operator Responsibility
 
 Swarm Coordinator uses many more tokens than one chat thread. Each ticket gets its own developer, test reviewer and code reviewer, and some tickets go round more than once. One more agent, the pull request manager, looks after all open pull requests.
@@ -141,6 +164,8 @@ GitHub pull requests are optional. The `delivery_mode` setting picks how finishe
 
 ```
 swarm-coordinator/
+├── .claude-plugin/            # Claude Code plugin and marketplace manifests
+├── bin/                       # swarm-board and swarm-coord (on PATH inside Claude Code)
 ├── plugin.json                # Antigravity plugin manifest (v0.6.2)
 ├── CHANGELOG.md               # What changed in each release
 ├── .github/                   # Issue forms, pull request template and workflows
@@ -159,6 +184,7 @@ swarm-coordinator/
 ├── scripts/pr_issue_check.py  # Fails a pull request that links no ready issue
 ├── sidecars/board/            # Node.js ESM inlined Kanban + Scorecard sidecar
 ├── skills/coordinator/        # 6-Gate coordinator skill + role briefs + CLI
+├── skills/board/              # Skill that starts the standalone board
 └── tests/                     # Python + Node.js unit suites
 ```
 
@@ -166,7 +192,8 @@ Contributors can start with the [code map](docs/code-map.md) to find where each 
 
 ## What You Need
 
-* **Antigravity,** the host this plugin runs in.
+* **Claude Code** (or Antigravity, the upstream host).
+* **Optional, for cross-family review:** the Gemini CLI (`agy` or `gemini`) or the Codex CLI (`codex`), signed in.
 * **Git.** Version 2.38 or newer is best. With an older Git, a pull request that took in the base branch after its review needs to be reviewed again.
 * **Python 3.10 or newer.**
 * **Node.js 20 or newer,** on your path as `node`. The board runs on it, and so does the `scorecard` command.
@@ -175,44 +202,33 @@ Contributors can start with the [code map](docs/code-map.md) to find where each 
 
 ## Quickstart
 
-### The Easy Way: Let Your Agent Do It
+### Install the Plugin
 
-**1. Ask your Antigravity agent to fetch the plugin.**
+In Claude Code:
 
 ```
-Clone https://github.com/GoogleCloudLabs/swarm-coordinator into ~/.gemini/config/plugins/swarm-coordinator and tell me when it is done.
+/plugin install swarm-coordinator --marketplace xbill9/swarm-coordinator-claude
 ```
 
-**2. Restart Antigravity and turn the plugin on.** It is under **Skills & Customizations -> Plugins**. This is the one part you do by hand.
+Or from a shell:
 
-**3. Open your project and ask the agent to set it up.**
+```bash
+claude plugin marketplace add xbill9/swarm-coordinator-claude
+claude plugin install swarm-coordinator@swarm-coordinator-claude
+```
+
+### Set Up a Project
+
+Open Claude Code in your repository and ask:
 
 ```
 Set up Swarm Coordinator for this repo. Set "dry_run": true in coordinator.local.json for now. Then show me which tickets are ready to start.
 ```
 
-**4. Start the work when you are ready.**
-
-```
-Coordinate the next unblocked wave of issues through the 6-Gate pipeline.
-```
-
-With dry run on, nothing is merged and no reviewers are asked. Take it off once you like what you see.
-
-To look around before any of this, open the Swarm Coordinator board and press the Demo Mode button in the toolbar. It shows a sample project.
-
-### By Hand
-
-Clone this repo into the plugins folder, restart Antigravity, and turn on **Swarm Coordinator** under **Skills & Customizations -> Plugins**:
+Or by hand:
 
 ```bash
-git clone https://github.com/GoogleCloudLabs/swarm-coordinator ~/.gemini/config/plugins/swarm-coordinator
-```
-
-Then set up your project:
-
-```bash
-python3 skills/coordinator/scripts/coord_cli.py init --repo /path/to/your/repo
+swarm-coord init                  # or: python3 skills/coordinator/scripts/coord_cli.py init --repo /path/to/your/repo
 ```
 
 This adds a folder named `.agents/coordinator/` to your repo. It holds a settings file, `coordinator.json`, and a lessons file, `review-pitfalls.md`. Both are meant to be committed. Settings that belong to one machine go in `coordinator.local.json` in the same folder, which Git ignores.
@@ -225,13 +241,23 @@ This adds a folder named `.agents/coordinator/` to your repo. It holds a setting
 
 An open issue without that label is listed as `not_ready` and is never dispatched. `init` writes this line for a new project, unless the code host says the repository is private. A project that was set up earlier is left as it is. While its setting is empty and the repository is public, `init` and `backlog` print a warning.
 
-The footer of the board shows which version is running, for example `Swarm Coordinator 0.6.2 (abc1234)`. `python3 skills/coordinator/scripts/coord_cli.py --version` prints the same line.
+The footer of the board shows which version is running, for example `Swarm Coordinator 0.6.2 (abc1234)`. `swarm-coord --version` prints the same line.
 
 With the default settings, `"auto_merge"` is `false`, so a clean pull request waits for you to merge it even on a repo that requires no reviews. Set `"dry_run": true` in `coordinator.local.json` to also hold reviewer requests while you try things out. Once you trust your checks, set `"auto_merge": true` in `coordinator.json` (for the project) or `coordinator.local.json` (for your machine) to let clean pull requests merge on their own.
 
+### Start Work
+
+```
+Coordinate the next unblocked wave of issues through the 6-Gate pipeline.
+```
+
+With dry run on, nothing is merged and no reviewers are asked. Take it off once you like what you see.
+
+To look around first, run `/swarm-coordinator:board demo` and open the URL it prints. Demo mode shows a sample project.
+
 ### Using It
 
-You run Swarm Coordinator by talking to your Antigravity agent. Open a chat in your project and say what you want in your own words. The agent reads the skill and acts as the Coordinator. The prompts below are examples, not fixed commands.
+You run Swarm Coordinator by talking to Claude Code. Open a session in your project and say what you want in your own words. Claude loads the `coordinator` skill and acts as the Coordinator. The prompts below are examples, not fixed commands.
 
 **See what could be worked on.**
 
@@ -241,7 +267,7 @@ Review the backlog and suggest a set of tickets to work on. Do not start anythin
 
 The Coordinator reads the open tickets and comes back with a short list. It says which tickets are ready, which small ones could share one worker, and which have to wait and why.
 
-**Show the board.** The board does not open on its own. Open the side panel, choose **Plugins**, then choose **Swarm Coordinator**. The board shows each ticket, the gate it is in and how long it has been there. Keep it open while the work runs.
+**Show the board.** Run `/swarm-coordinator:board`, or `swarm-board` in a shell inside the repository, and open the `http://127.0.0.1:4870/?token=…` URL it prints. The board shows each ticket, the gate it is in and how long it has been there. Keep it open while the work runs. The token in the URL is what lets the page's buttons write; keep it to yourself.
 
 **Start a wave.**
 
@@ -278,17 +304,11 @@ Show me the Scorecard and tell me what to fix first.
 
 ### Updating
 
-If you installed by cloning, pull the new version into the plugin folder:
-
 ```bash
-git -C ~/.gemini/config/plugins/swarm-coordinator pull
+claude plugin update swarm-coordinator
 ```
 
-What happens next depends on what changed. When the plugin's manifest files changed, the board restarts on its own. Otherwise the board shows a notice at the top of the page within about a minute: "The plugin was updated on disk. Restart the board." Restart it then.
-
-If you replace the folder by hand instead, fully restart Antigravity afterwards. Keep any backup of the old folder outside the plugins directory. A renamed copy left inside the plugins directory was loaded in place of the new one.
-
-The [changelog](CHANGELOG.md) has the upgrade notes for each release.
+Restart a running board (`swarm-board`) after an update. The [changelog](CHANGELOG.md) has the upgrade notes for each release.
 
 ### Settings You Are Most Likely to Change
 
@@ -344,6 +364,6 @@ It writes `dist/swarm-coordinator-v<version>-<commit>.tar.gz`. A copy unpacked f
 
 ## License and Disclaimers
 
-Licensed under the [Apache 2.0 License](LICENSE).
+Licensed under the [Apache 2.0 License](LICENSE). The Claude Code port changes are described in [NOTICE](NOTICE); changed source files say so in their header.
 
-Swarm Coordinator is experimental software. This is not an officially supported Google product. This project is not eligible for the Google Open Source Software Vulnerability Rewards Program.
+Swarm Coordinator is experimental software. This port is not affiliated with or endorsed by Google or Anthropic. The upstream project is not an officially supported Google product. This project is not eligible for the Google Open Source Software Vulnerability Rewards Program.

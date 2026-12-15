@@ -11,6 +11,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+#
+# Modified in the Claude Code port (swarm-coordinator-claude).
 
 """Model quota routing, local worker roster, and reviewer session spawning."""
 
@@ -29,7 +31,7 @@ from typing import Any
 from urllib import request as urllib_request
 from urllib.parse import urlparse
 
-from coord_lib import cli_attr
+from coord_lib import claude_host, cli_attr
 from coord_lib.config import (
     DEFAULT_RUNTIME_REL,
     SCRIPT_DIR,
@@ -99,11 +101,11 @@ def _classify_vendor_and_tier(raw: str) -> tuple[str, str, int]:
     """Return (vendor_family, tier, cost_rank) for a model ID or label."""
     text = (raw or "").strip()
     lower = text.lower()
-    if re.search(r"claude|anthropic|opus|sonnet|haiku", lower):
+    if re.search(r"claude|anthropic|opus|sonnet|haiku|fable", lower):
         vendor = "Claude"
     elif re.search(r"gemini|flash|\bpro\b|ultra", lower):
         vendor = "Gemini"
-    elif re.search(r"gpt|openai|\bo[134]\b", lower):
+    elif re.search(r"gpt|openai|codex|\bo[134]\b", lower):
         vendor = "OpenAI"
     else:
         vendor = "Other"
@@ -341,7 +343,13 @@ def compute_cross_family_status(
 
 
 def discover_available_models() -> list[dict[str, Any]]:
-    """Join GetAvailableModels catalog IDs with GetCascadeModelConfigData live quota pools."""
+    """Join GetAvailableModels catalog IDs with GetCascadeModelConfigData live quota pools.
+
+    Under Claude Code there is no Language Server: the catalog is the Agent tool's Claude
+    tiers plus any Gemini or Codex CLI on PATH (see coord_lib/claude_host.py).
+    """
+    if claude_host.is_claude_code_host():
+        return claude_host.discover_models(_classify_vendor_and_tier)
     call_ls = cli_attr("_call_ls_rpc", _call_ls_rpc)
     avail_resp = call_ls("GetAvailableModels", {}) or {}
     cascade_resp = call_ls("GetCascadeModelConfigData", {}) or {}
@@ -756,6 +764,7 @@ def cmd_models(args: argparse.Namespace) -> int:
         str(args.dev_model or ""),
         args.issue,
     )
+    claude_host.configure(cfg)
     models = cli_attr("discover_available_models", discover_available_models)()
     decision = cli_attr("select_reviewer_model", select_reviewer_model)(
         models,
@@ -767,6 +776,9 @@ def cmd_models(args: argparse.Namespace) -> int:
     decision["agentapi_available"] = bool(
         cli_attr("_resolve_agentapi_bin", _resolve_agentapi_bin)()
     )
+    decision["host"] = "claude-code" if claude_host.is_claude_code_host() else "antigravity"
+    rec = decision.get("recommended") or {}
+    decision["how_to_run"] = _how_to_run(rec)
     if args.json:
         print(json.dumps(decision, indent=2))
     else:
@@ -789,6 +801,7 @@ def cmd_models(args: argparse.Namespace) -> int:
                 f"  - {m['catalog_id']:<28} {m['vendor_family']:<8} "
                 f"{m['tier']:<9} quota={m.get('pct')}%" + (f" ({windows})" if windows else "")
             )
+        print(f"How to run: {decision['how_to_run']}")
     return 0
 
 
@@ -833,6 +846,7 @@ def cmd_spawn_reviewer(args: argparse.Namespace) -> int:
     min_pct = int(cfg.get("min_cross_family_quota_pct", 15))
     dev_model = _resolve_dev_model_for_issue(repo_root, str(args.dev_model or ""), issue_num)
 
+    claude_host.configure(cfg)
     models = cli_attr("discover_available_models", discover_available_models)()
     decision = cli_attr("select_reviewer_model", select_reviewer_model)(
         models,
@@ -883,6 +897,23 @@ def cmd_spawn_reviewer(args: argparse.Namespace) -> int:
             f'"[#{issue_num}] @{worker_name} completed ({selected_model}): <VERDICT + summary>"`'
         )
     full_prompt = prompt_body + "\n" + "\n".join(callback_lines) + "\n"
+
+    if claude_host.is_claude_code_host():
+        selected_entry = next(
+            (m for m in models if str(m.get("catalog_id")) == selected_model),
+            decision["recommended"] if not args.model else {"catalog_id": selected_model},
+        )
+        return _spawn_reviewer_claude_code(
+            args,
+            repo_root=repo_root,
+            remote=remote,
+            issue_num=issue_num,
+            role=role,
+            worker_name=worker_name,
+            model=selected_entry,
+            decision=decision,
+            full_prompt=full_prompt,
+        )
 
     agentapi_bin = cli_attr("_resolve_agentapi_bin", _resolve_agentapi_bin)()
     if not agentapi_bin or selected_model in {"inherit"}:
@@ -966,3 +997,167 @@ def cmd_spawn_reviewer(args: argparse.Namespace) -> int:
     else:
         print(f"Spawned {worker_name} on {selected_model} (conversation_id={conv_id or 'unknown'})")
     return 0
+
+
+def _how_to_run(model: dict[str, Any]) -> str:
+    runner = str(model.get("runner") or "")
+    cid = str(model.get("catalog_id") or "")
+    if runner == claude_host.CLAUDE_AGENT_RUNNER:
+        return f'Agent tool with model "{cid}" (a Claude Code subagent)'
+    if runner in {claude_host.GEMINI_RUNNER, claude_host.CODEX_RUNNER}:
+        return (
+            f"coord_cli.py spawn-reviewer --model {cid} ... as a background Bash command "
+            f"(headless {runner})"
+        )
+    return "swarm / agentapi (Antigravity host)"
+
+
+def _latest_transition_by(repo_root: Path, issue: int, agent: str, since: float) -> dict[str, Any]:
+    """The newest transition this reviewer recorded for the issue after `since`."""
+    path = _runtime_dir_path(repo_root) / "transitions.jsonl"
+    found: dict[str, Any] = {}
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return found
+    for line in lines:
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(row, dict):
+            continue
+        if int(row.get("issue") or 0) != issue or str(row.get("agent") or "") != agent:
+            continue
+        found = row
+    stamp = str(found.get("ts") or found.get("timestamp") or "")
+    if stamp:
+        try:
+            from datetime import datetime
+
+            when = datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+            if when < since - 1:
+                return {}
+        except ValueError:
+            pass
+    return found
+
+
+def _spawn_reviewer_claude_code(
+    args: argparse.Namespace,
+    *,
+    repo_root: Path,
+    remote: Any,
+    issue_num: int,
+    role: str,
+    worker_name: str,
+    model: dict[str, Any],
+    decision: dict[str, Any],
+    full_prompt: str,
+) -> int:
+    """Claude Code host: run a cross-family reviewer headless, or hand back to the Agent tool.
+
+    A Claude model is run by the Coordinator itself as a subagent, so nothing is started
+    here: the full brief is written to a file and the answer says which Agent tool model to
+    use. A Gemini or Codex model is run to completion through its CLI. The Coordinator
+    starts this command as a background Bash command, so the reviewer's end wakes it.
+    """
+    selected_model = str(model.get("catalog_id") or "")
+    runner = str(model.get("runner") or "")
+    briefs_dir = _runtime_dir_path(repo_root) / "reviewers"
+    briefs_dir.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%dT%H%M%S")
+    prompt_path = briefs_dir / f"{worker_name}-{stamp}.prompt.md"
+    prompt_path.write_text(full_prompt, encoding="utf-8")
+
+    if runner not in {claude_host.GEMINI_RUNNER, claude_host.CODEX_RUNNER}:
+        agent_model = (
+            selected_model if selected_model in {"opus", "sonnet", "haiku", "fable"} else "opus"
+        )
+        payload = {
+            "dispatched": False,
+            "fallback": "agent_tool",
+            "worker_name": worker_name,
+            "selected_model": selected_model,
+            "subagent_model": agent_model,
+            "prompt_file": str(prompt_path),
+            "decision_reason": decision.get("reason", ""),
+            "cross_family_review": decision.get("cross_family_review"),
+            "quota_fallback": decision.get("quota_fallback"),
+        }
+        if args.json:
+            print(json.dumps(payload, indent=2))
+        else:
+            print(
+                f"No other-family CLI selected; start {worker_name} with the Agent tool "
+                f'(model "{agent_model}") and the brief in {prompt_path}.'
+            )
+        return 0
+
+    workspace = Path(args.workspace).expanduser().resolve() if args.workspace else repo_root
+    log_path = briefs_dir / f"{worker_name}-{stamp}.log"
+    _upsert_runtime_member(
+        repo_root,
+        title=f"Local Board · {remote.repo_slug}",
+        name=worker_name,
+        model=selected_model,
+        role=role,
+        conversation_id="",
+        state="working",
+    )
+    _append_board_entry(
+        _board_file_path(repo_root, None),
+        author="coordinator",
+        message=(
+            f"[#{issue_num}] Spawned @{worker_name} on `{selected_model}` "
+            f"({model.get('vendor_family')}, {runner}) — {decision.get('reason', '')}"
+        ),
+        issue_num=issue_num,
+        kind="brief",
+        channel="main",
+    )
+    started = time.time()
+    rc = claude_host.run_reviewer(
+        model, full_prompt, workspace, log_path, int(args.timeout_seconds)
+    )
+    verdict = _latest_transition_by(repo_root, issue_num, worker_name, started)
+    _upsert_runtime_member(
+        repo_root,
+        title=f"Local Board · {remote.repo_slug}",
+        name=worker_name,
+        model=selected_model,
+        role=role,
+        conversation_id="",
+        state="waiting",
+    )
+    try:
+        tail = log_path.read_text(encoding="utf-8", errors="replace")[-4000:]
+    except OSError:
+        tail = ""
+    out = {
+        "dispatched": True,
+        "finished": True,
+        "worker_name": worker_name,
+        "issue": issue_num,
+        "role": role,
+        "selected_model": selected_model,
+        "vendor_family": model.get("vendor_family"),
+        "runner": runner,
+        "exit_code": rc,
+        "log_file": str(log_path),
+        "prompt_file": str(prompt_path),
+        "verdict_event": str(verdict.get("event") or ""),
+        "verdict_reason": str(verdict.get("reason") or ""),
+        "cross_family_review": decision.get("cross_family_review"),
+        "quota_fallback": decision.get("quota_fallback"),
+        "reason": decision.get("reason", ""),
+        "output_tail": tail,
+    }
+    if args.json:
+        print(json.dumps(out, indent=2))
+    else:
+        print(
+            f"{worker_name} on {selected_model} finished (exit {rc}); "
+            f"verdict={out['verdict_event'] or 'none recorded'}; log: {log_path}"
+        )
+    return 0 if rc == 0 else 1

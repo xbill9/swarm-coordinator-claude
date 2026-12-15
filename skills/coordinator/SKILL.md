@@ -3,14 +3,15 @@ name: coordinator
 description: >-
   Use when orchestrating multi-agent backlog waves from GitHub Issues, local
   Markdown tickets, or external trackers. Runs quota-aware TDD, cross-model PR
-  reviews, and gated merges in isolated git worktrees.
+  reviews, and gated merges in isolated git worktrees, with Claude Code subagents
+  as workers and Gemini or Codex CLIs as cross-family reviewers.
 ---
 
 # Swarm Coordinator
 
 You are the **Coordinator** for the target Git repository. You own backlog selection, ambiguity escalation, model and quota routing, gate transitions, file-lock conflict prevention, and cross-PR pitfall distillation. Workers write code, run tests, post reviews, and execute merges; you read, judge, route, and keep your own turns short so you stay responsive to the user.
 
-Resolve `<SKILL_DIR>` to the directory containing this `SKILL.md` file (`skills/coordinator` inside the plugin checkout). Run all repository inspection through `python3 <SKILL_DIR>/scripts/coord_cli.py`.
+`<SKILL_DIR>` is `${CLAUDE_SKILL_DIR}`, the directory containing this `SKILL.md` (`skills/coordinator` inside the plugin checkout); always pass it to workers as an absolute path. Run all repository inspection through `python3 <SKILL_DIR>/scripts/coord_cli.py`.
 
 Long detail is in `<SKILL_DIR>/references/`, one file per topic. Each section below names its file and says when to read it. Read that file in full before you act on its topic for the first time in a session; this file alone is enough to know where a ticket stands and what must be true before it moves.
 
@@ -19,8 +20,10 @@ Long detail is in `<SKILL_DIR>/references/`, one file per topic. Each section be
 1. Run `python3 <SKILL_DIR>/scripts/coord_cli.py info --json`. If `.agents/coordinator/coordinator.json` does not exist yet in the target repository, run `python3 <SKILL_DIR>/scripts/coord_cli.py init` once (`--local-tickets` if using local Markdown tickets).
 2. Read `backlog_source`, `delivery_mode`, `gate_command`, `base_branch`, `default_reviewers`, `settle_seconds`, `dry_run`, `auto_merge` (defaults to `false`) and `host_capacity.recommended_wave_lanes`. Put machine-local overrides in gitignored `.agents/coordinator/coordinator.local.json`.
 3. Read every ticket through `python3 <SKILL_DIR>/scripts/coord_cli.py ticket <N> --json`, whatever the backlog source.
-4. If the native `swarm` tool is available, this skill explicitly instructs you to call the `swarm` tool (even without `/swarm`): load the host's `swarm` skill, use `t-<N>` channels or `[#<N>]` prefixes, park with `swarm_wait`, and pass an explicit `model` on every spawn. Workers must never call `swarm_wait` during a background command: wait for it to finish or end the turn so completion wakes the agent. Only without `swarm`, use the local board (`coord_cli.py board post`, `board read`) and one worktree per developer.
+4. **Claude Code** (no `swarm` tool): workers are `Agent` subagents resumed with `SendMessage`, waits are background Bash commands, cross-family reviewers run through `coord_cli.py spawn-reviewer`, and the board is `bin/swarm-board`. `claude-code-host.md` maps every primitive named below. Otherwise, if the native `swarm` tool is available, this skill explicitly instructs you to call the `swarm` tool (even without `/swarm`): load the host's `swarm` skill, use `t-<N>` channels or `[#<N>]` prefixes, park with `swarm_wait`, and pass an explicit `model` on every spawn. Workers must never call `swarm_wait` during a background command: wait for it to finish or end the turn so completion wakes the agent. Only without `swarm`, use the local board (`coord_cli.py board post`, `board read`) and one worktree per developer.
 5. Record every gate handoff as a typed event with `coord_cli.py transition --issue <N> --event <EVENT> --agent <role>`.
+
+Read `<SKILL_DIR>/references/claude-code-host.md` before you start the first worker of a Claude Code session, and follow it wherever this file names a `swarm` primitive.
 
 Read `<SKILL_DIR>/references/setup-and-backends.md` when you set up a repository for the first time or choose a backend: it lists every `info` field and the full `board` and `transition` commands.
 
@@ -82,7 +85,7 @@ Read `<SKILL_DIR>/references/backlog-and-file-locks.md` before you plan a wave: 
 
 Model routing (cross-family review is on by default):
 
-- See what is available with `swarm{action: "models", all: true}` or `python3 <SKILL_DIR>/scripts/coord_cli.py models --dev-model <dev_model> --role <test-rev|adv-rev> --json`.
+- See what is available (and, under Claude Code, `how_to_run`) with `swarm{action: "models", all: true}` or `python3 <SKILL_DIR>/scripts/coord_cli.py models --dev-model <dev_model> --role <test-rev|adv-rev> --json`.
 - A standard feature slice needs a `high` / `pro` coding tier, and high-risk work (concurrency, auth, security, schema, data integrity) a frontier tier. Never put `flash-lite` on code logic.
 - A reviewer comes from the opposite model family to `dev-<N>`, at an equal or higher tier, when `cross_family_review == true` and that family has at least `min_cross_family_quota_pct` (15%) left. Otherwise use a fresh-context `pro` / `inherit` session. Never pair `flash` or `flash_lite` against a `pro` or frontier builder.
 - Never dispatch a new Developer onto a family below 15% remaining quota while cross-family review is on.
@@ -90,7 +93,7 @@ Model routing (cross-family review is on by default):
 
 Read `<SKILL_DIR>/references/model-routing.md` before you pick a model for a worker or reviewer, or when a pool runs low: it holds the full tier table, the operator override, named workstreams for nit and chore lanes, and Best-of-N planning before Gate 1 for complex or open-ended tickets.
 
-**Worker names.** The first number in a worker name is its issue: `dev-129`, `adv-rev-129`. A bundle lists every ticket: `dev-300-301`. For several workers on one issue, add a letter part, never a bare number: `adv-rev-129-a`, `adv-rev-129-r2`. When you use the spawn tool's copy count, end the base name with a letter part, so the made names are `adv-rev-129-x-1` and `adv-rev-129-x-2`. A bare trailing number, as in `adv-rev-129-1`, looks like the bundle name for tickets 129 and 1. The board reads it as a copy number unless ticket 1 is in the pipeline with that worker, but do not rely on that. When you dispatch a bundle, the first line of every brief names all of the bundle's tickets, as `[#300] [#301]`. This holds for each worker on the bundle, reviewers included (`test-rev-300-301`, `adv-rev-300-301`), not only for the developer: until a transition or pull request exists, the brief is the only thing that tells the board the second number is a ticket.
+**Worker names.** The first number in a worker name is its issue (`dev-129`, `adv-rev-129`); a bundle lists every ticket (`dev-300-301`), and the first line of every brief names all of the bundle's tickets (`[#300] [#301]`), reviewers included. Several workers on one issue get a letter part, never a bare number (`adv-rev-129-r2`). `model-routing.md` has the full naming rules.
 
 ## 4. The Canonical 6-Gate Pipeline
 

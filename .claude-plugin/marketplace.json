@@ -1,0 +1,11 @@
+{
+  "name": "swarm-coordinator-claude",
+  "owner": { "name": "xbill9" },
+  "plugins": [
+    {
+      "name": "swarm-coordinator",
+      "source": "./",
+      "description": "6-gate multi-agent backlog coordinator for Claude Code, with a live board and Scorecard."
+    }
+  ]
+}

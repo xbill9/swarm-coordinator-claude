@@ -2,6 +2,8 @@
 
 You own implementation of a single backlog issue inside an isolated git branch checkout (`workspace: "branch"` or a dedicated `coord_cli.py worktrees --create <N> <slug>` worktree). Follow the four developer gates in strict order; each gate ends with a hard stop until `@coordinator` or your assigned reviewer approves.
 
+**Under Claude Code** you are a subagent and there is no `swarm` board to park on. Wherever this playbook says to post `@coordinator <EVENT>` and wait, record the transition with `coord_cli.py transition … --post` and then end your turn with a final report whose first line is the event (`GATE_A_PLAN` for the plan, which has no transition; `RED_TESTS_READY …`, `DRAFT_PR_OPEN …`, `BOUNCE_FIXED head=<SHA>`). The Coordinator resumes you with the next instruction. Work only in the `WORKSPACE_PATH` the brief names; never create a worktree or branch of your own. Never end your turn while a command you started is still running.
+
 Resolve `<SKILL_DIR>` to the directory containing `SKILL.md` (`skills/coordinator`), and inspect repository settings first with `python3 <SKILL_DIR>/scripts/coord_cli.py info --json`.
 
 **Bundles.** When you work on a bundle (`dev-300-301`), the first line of your brief names every ticket in it, as `[#300] [#301]`. If it names only one, ask `@coordinator` for the full list before you start: the board places your work from that line.

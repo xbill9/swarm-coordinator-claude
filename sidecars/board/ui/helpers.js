@@ -11,6 +11,8 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
+//
+// Modified in the Claude Code port (swarm-coordinator-claude).
 
 // Board UI shared state, formatting, tooltips, host bridges, action dispatch, and telemetry strip.
 
@@ -74,8 +76,9 @@ const ui = {
       ? 'settings'
       : 'pipeline',
   scorecardWindow: initialParams.get('window') === 'last20' ? 'last20' : 'all',
-  workspaceUri: '',
-  workspaceUris: [],
+  // Standalone board (Claude Code): the project can be named in the page address.
+  workspaceUri: initialParams.get('workspaceUri') || '',
+  workspaceUris: initialParams.get('workspaceUri') ? [initialParams.get('workspaceUri')] : [],
   upNextExpanded: false,
   // Notices this page closed, and what the notices box shows now.
   closedNoticeIds: new Set(),

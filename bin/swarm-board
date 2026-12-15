@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# Added in the Claude Code port (swarm-coordinator-claude).
+
+# Start the Swarm Coordinator board as a local web page.
+#   swarm-board [--repo-dir <repo>] [--port 4870] [--host 127.0.0.1] [--token <t>]
+# The project defaults to the Git repository of the current directory. The page URL, with
+# its write token, is printed on the first line.
+set -euo pipefail
+PLUGIN_ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+args=("$@")
+if [[ " ${args[*]-} " != *" --repo-dir "* ]]; then
+  if repo="$(git rev-parse --show-toplevel 2>/dev/null)"; then
+    args+=(--repo-dir "$repo")
+  fi
+fi
+exec node "${PLUGIN_ROOT}/sidecars/board/main.mjs" --serve "${args[@]}"

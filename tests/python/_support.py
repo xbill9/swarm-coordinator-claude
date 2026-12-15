@@ -60,6 +60,12 @@ def _keep_the_code_host_tool_off_the_network() -> None:
 
 _keep_the_code_host_tool_off_the_network()
 
+# The suites describe the Antigravity host unless a test says otherwise. Without this, a
+# run started from inside Claude Code (which sets CLAUDECODE=1) would take the Claude Code
+# model catalog and reach for real Gemini or Codex CLIs. Tests of the Claude Code host set
+# COORDINATOR_HOST themselves.
+os.environ["COORDINATOR_HOST"] = "antigravity"
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 COORD_CLI_PATH = REPO_ROOT / "skills" / "coordinator" / "scripts" / "coord_cli.py"
 

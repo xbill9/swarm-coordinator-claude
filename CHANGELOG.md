@@ -2,6 +2,26 @@
 
 Newest release first. This file starts at 0.5.5.
 
+## Claude Code port (on 0.6.2)
+
+Runs the Coordinator under Claude Code. The Antigravity path is unchanged.
+
+### Added
+
+- Claude Code plugin and marketplace manifests (`.claude-plugin/`). Install with `/plugin install swarm-coordinator --marketplace xbill9/swarm-coordinator-claude`.
+- `skills/coordinator/references/claude-code-host.md`: how each `swarm` primitive maps onto `Agent`, `SendMessage`, background Bash commands and the Monitor tool.
+- Claude Code model catalog (`coord_lib/claude_host.py`): the Agent tool's Claude models, Gemini models from `agy models` or `gemini models`, and Codex. `coord_cli.py models` adds `host` and `how_to_run`.
+- `coord_cli.py spawn-reviewer --workspace <path> [--timeout-seconds N]` under Claude Code: runs a Gemini or Codex reviewer headless to completion and prints the verdict it recorded, or hands a Claude-model review back to the Agent tool with `fallback: "agent_tool"` and a `prompt_file`.
+- `reviewer_clis` setting: pin models, set CLI flags, or turn a family off.
+- Standalone board: `node sidecars/board/main.mjs --serve [--repo-dir] [--port] [--host] [--token]`, `bin/swarm-board`, and the `board` skill. Loopback only by default; writes need the token in the URL.
+- `bin/swarm-coord` wrapper for `coord_cli.py`.
+
+### Changed
+
+- Model classification counts `fable` as Claude and `codex` as OpenAI.
+- Role briefs say how a Claude Code subagent hands each gate back: record the transition, then end the turn with the event as the first line.
+- The test suites pin the host to Antigravity unless a test sets `COORDINATOR_HOST`, so they pass when run from inside Claude Code.
+
 ## 0.6.2
 
 Board Settings panel, rich escalations with in-panel follow-up, collapsible pull request details, streaming `board.jsonl` support past 8 MiB, and untrusted-issue gating.

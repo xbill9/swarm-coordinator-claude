@@ -12,6 +12,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+#
+# Modified in the Claude Code port (swarm-coordinator-claude).
 
 """Portable stdlib CLI for Swarm Coordinator backlog, PR, worktree, gate, and board ops."""
 
@@ -1554,7 +1556,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp_sr = sub.add_parser(
         "spawn-reviewer",
-        help="Spawn a fresh-context cross-family reviewer conversation via agentapi",
+        help=(
+            "Spawn a fresh-context cross-family reviewer "
+            "(agentapi, or a headless Gemini/Codex CLI under Claude Code)"
+        ),
     )
     sp_sr.add_argument("--config-file", dest="sub_config_file", default=None)
     sp_sr.add_argument("--issue", type=int, required=True, help="Ticket issue number")
@@ -1574,6 +1579,17 @@ def build_parser() -> argparse.ArgumentParser:
         "--coordinator-conv",
         default="",
         help="Coordinator conversation UUID for reactive wakeup on completion",
+    )
+    sp_sr.add_argument(
+        "--workspace",
+        default="",
+        help="Claude Code: worktree the headless reviewer runs in (default: repository root)",
+    )
+    sp_sr.add_argument(
+        "--timeout-seconds",
+        type=int,
+        default=3600,
+        help="Claude Code: stop a headless reviewer that runs longer than this",
     )
     sr_cf = sp_sr.add_mutually_exclusive_group()
     sr_cf.add_argument("--no-cross-family", action="store_true")

@@ -11,10 +11,14 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
+//
+// Modified in the Claude Code port (swarm-coordinator-claude).
 
 // HTTP server routes, HTML asset inlining, scoped project audit handlers, and CLI runners.
 
 import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { randomBytes } from 'node:crypto';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -1079,4 +1083,46 @@ export async function startSidecarServer() {
   // gets, never from the folder it runs in.
   void refreshQuota(true);
   await app.run();
+}
+
+/**
+ * Standalone board for hosts without a sidecar panel (Claude Code).
+ *
+ * Serves the same page and API as the Antigravity sidecar over plain HTTP on the loopback
+ * interface. Every write (POST) needs the page token, which is printed once in the board
+ * URL. Board buttons reach the Coordinator through the repository's local board file
+ * (`.agents/coordinator/runtime/board.jsonl`): there is no host conversation to send to.
+ */
+export async function startStandaloneServer({
+  port = 4870,
+  host = '127.0.0.1',
+  repoDir = '',
+  token = randomBytes(16).toString('hex'),
+} = {}) {
+  getPluginVersion();
+  const boundRepoRoot = repoDir ? resolve(repoDir) : process.env.COORDINATOR_TARGET_REPO || '';
+  const inner = createBoardRequestHandler({ token, boundRepoRoot });
+  // A board started for one project shows that project to a request that names none.
+  const handler = (req, res) => {
+    if (boundRepoRoot) {
+      const url = new URL(req.url || '/', 'http://127.0.0.1');
+      if (url.pathname.startsWith('/api/') && !url.searchParams.has('workspaceUri') && !url.searchParams.has('workspaceUris')) {
+        url.searchParams.set('workspaceUri', boundRepoRoot);
+        req.url = `${url.pathname}${url.search}`;
+      }
+    }
+    return inner(req, res);
+  };
+  const server = createServer(handler);
+  await new Promise((done, fail) => {
+    server.once('error', fail);
+    server.listen(port, host, done);
+  });
+  const addr = server.address();
+  const shownHost = host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host;
+  const url =
+    `http://${shownHost}:${addr.port}/?token=${token}` +
+    (boundRepoRoot ? `&workspaceUri=${encodeURIComponent(boundRepoRoot)}` : '');
+  void refreshQuota(true);
+  return { server, url, port: addr.port, token, boundRepoRoot };
 }

@@ -11,6 +11,8 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
+//
+// Modified in the Claude Code port (swarm-coordinator-claude).
 
 /**
  * Swarm Coordinator — Portable SidecarApp Backend (Pipeline + Scorecard + Demo Mode)
@@ -50,7 +52,7 @@ import { readRiskBands } from './lib/risk_band.mjs';
 import { computeScorecard } from './lib/scorecard.mjs';
 import { getLedgerStore } from './lib/ledger.mjs';
 import { buildFullState } from './lib/state.mjs';
-import { runAuditCli, runScorecardCli, startSidecarServer } from './lib/server.mjs';
+import { runAuditCli, runScorecardCli, startSidecarServer, startStandaloneServer } from './lib/server.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 
@@ -348,6 +350,17 @@ if (isMainModule) {
     process.stdout.on('error', (err) => process.exit(err?.code === 'EPIPE' ? 0 : 1));
     await new Promise((done) => process.stdout.write(`${JSON.stringify(card, null, 2)}\n`, done));
     process.exit(0);
+  } else if (process.argv.includes('--serve')) {
+    // Claude Code and any other host without a sidecar panel: a plain local web server.
+    const portArg = Number(argValue('--port') || process.env.SWARM_BOARD_PORT || 4870);
+    const started = await startStandaloneServer({
+      port: Number.isInteger(portArg) && portArg >= 0 && portArg < 65536 ? portArg : 4870,
+      host: argValue('--host') || '127.0.0.1',
+      repoDir: argValue('--repo-dir') || '',
+      token: argValue('--token') || process.env.SWARM_BOARD_TOKEN || undefined,
+    });
+    console.log(`Swarm Coordinator board: ${started.url}`);
+    if (started.boundRepoRoot) console.log(`Project: ${started.boundRepoRoot}`);
   } else if (process.argv.includes('--selftest')) {
     await runSelftest();
     process.exit(0);

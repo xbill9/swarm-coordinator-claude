@@ -1,0 +1,21 @@
+Swarm Coordinator for Claude Code
+
+This is a modified version of Swarm Coordinator
+(https://github.com/GoogleCloudLabs/swarm-coordinator), Copyright 2026 Google LLC,
+licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Changes made in this port, so that the plugin runs under Claude Code:
+
+* Added: .claude-plugin/plugin.json and .claude-plugin/marketplace.json (Claude Code
+  plugin and marketplace manifests), bin/swarm-board and bin/swarm-coord, skills/board/,
+  skills/coordinator/references/claude-code-host.md,
+  skills/coordinator/scripts/coord_lib/claude_host.py, tests/python/test_claude_code_host.py,
+  tests/node/standalone_server.test.mjs.
+* Modified: skills/coordinator/scripts/coord_lib/models.py and coord_cli.py (Claude Code
+  model catalog, headless Gemini/Codex reviewers in spawn-reviewer), sidecars/board/main.mjs,
+  sidecars/board/lib/server.mjs, sidecars/board/ui/helpers.js and sidecars/board/index.html
+  (standalone board server), skills/coordinator/SKILL.md and the role and model-routing
+  references (Claude Code instructions), tests/python/_support.py (pins the test host),
+  README.md, CHANGELOG.md.
+
+This port is not affiliated with or endorsed by Google or Anthropic.
